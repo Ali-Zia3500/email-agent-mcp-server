@@ -1,15 +1,22 @@
 [project]
 name = "email-agent-mcp"
 version = "0.1.0"
-description = "Add your description here"
+description = "Gmail triage agent with human approval, built with LangGraph and exposed as an MCP server"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "fastmcp>=3.2.4",
-    "langgraph>=0.2.0",
+    "langgraph>=1.0",
     "langchain-google-genai>=2.0.0",
     "python-dotenv>=1.0.0",
     "google-api-python-client>=2.100.0",
     "google-auth-oauthlib>=1.2.0",
     "google-auth-httplib2>=0.2.0",
 ]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
