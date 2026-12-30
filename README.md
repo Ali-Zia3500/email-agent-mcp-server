@@ -1,91 +1,93 @@
-# Email Triage Agent
+# Email Triage Agent (LangGraph + Gmail + MCP)
 
-An AI agent that reads your Gmail inbox, classifies incoming emails, drafts replies for anything important, and only sends after you review and approve — built with LangGraph, Gemini, and exposed as an MCP server so it can be used directly from Claude Desktop.
+An AI agent that reads your unread Gmail, classifies each email, drafts a reply for the important ones, and sends nothing until a person approves it. It runs in the terminal, or as an MCP server so you can review emails by chatting with Claude Desktop, Cursor or any MCP client.
 
 ## What it does
 
-1. **Fetches unread emails** from Gmail (full body parsing, not just snippets)
-2. **Classifies** each one — `spam`, `important`, `promotional`, `social`, or `updates` — with urgency, topic, and summary
-3. **Drafts a reply** for anything classified as `important`, personalized with the real sender name and company name
-4. **Pauses for human review** — a conversational loop where you can approve, reject, or give feedback to revise the draft (as many rounds as needed)
-5. **Sends the final approved reply** as a real email via the Gmail API, correctly threaded
+1. **Reads unread emails** from Gmail, using the plain-text body (or HTML with tags removed).
+2. **Classifies** each one as `spam`, `important`, `promotional`, `social` or `updates`, with urgency, topic and a one-line summary.
+3. **Drafts a reply** for important emails, using the sender's real name and your company name.
+4. **Waits for review**: approve, reject, or describe a change and get a revised draft, as many times as needed.
+5. **Sends the approved reply in the same Gmail thread**, with `Re:` on the original subject.
+6. **Marks handled emails as read**, so they are not processed twice.
 
 ## Architecture
 
 ```
-Gmail (OAuth) → read_email → classify_intent → draft_response → human_review → send_reply
-                                    ↓ (not important)
-                                   END
+Gmail → read_email → classify_intent ──(important)──→ draft_response → human_review ⇄ revise
+                            │                                              │
+                            └──(anything else)──→ END            approve → send_reply → END
+                                                                 reject  → END
 ```
 
-The same pipeline is exposed two ways:
-- **Directly** — run `email_agent.py`, review in the terminal
-- **Via MCP** — run `mcp_server.py`, which wraps the pipeline as two tools (`check_unread_emails`, `submit_review_feedback`) callable from Claude Desktop or any MCP client, so you can review and approve emails just by talking to Claude naturally
-
-## Tech stack
-
-- `langgraph` — agent orchestration, state management, human-in-the-loop via `interrupt()`
-- `langchain-google-genai` — Gemini (`gemini-2.5-flash`) for classification and drafting
-- `google-api-python-client` + `google-auth-oauthlib` — Gmail API (read + send)
-- `fastmcp` — MCP server exposing the agent as callable tools
+- **LangGraph** runs the steps and keeps each email's state. `interrupt()` pauses at the review step, and `Command(resume=...)` continues it.
+- **Gemini** classifies with structured output, so the result always has the same fields.
+- **The model calls retry** with exponential backoff. Sending does **not** retry, so a timeout can never send the same reply twice.
+- **Email text is passed to the model as data**, with instructions not to follow anything written inside it.
 
 ## Setup
 
-### 1. Install dependencies
+### 1. Install
 ```bash
-pip install -r requirements.txt
+uv sync            # or: pip install -e .
 ```
 
-### 2. Google Cloud setup
-- Create a project in [Google Cloud Console](https://console.cloud.google.com)
-- Enable the **Gmail API**
-- Create an **OAuth client ID** (Desktop app type) under Credentials
-- Download the credentials file and save it as `credentials.json` in the project root
-- Add yourself as a test user under **Audience** (while the app is in Testing mode)
+### 2. Gmail access
+1. In [Google Cloud Console](https://console.cloud.google.com), create a project and enable the **Gmail API**.
+2. Create an **OAuth client ID** of type *Desktop app*, download it, and save it as `credentials.json` in this folder.
+3. Under **Audience**, add your Google account as a test user.
 
-### 3. Gemini API key
-Get a key from [Google AI Studio](https://aistudio.google.com/apikey), then create a `.env` file:
+The agent asks for permission to read, send and modify (mark as read) your email.
+
+### 3. Settings
+Copy `.env.example` to `.env` and add your Gemini key from [Google AI Studio](https://aistudio.google.com/apikey):
 ```
 GEMINI_API_KEY=your_key_here
+COMPANY_NAME=Your Company
 ```
 
-### 4. First run — authorize Gmail access
+### 4. First run
 ```bash
 python email_agent.py
 ```
-This opens a browser window for one-time Google sign-in and authorization. A `token.pickle` file is saved afterward so you won't need to re-authorize on future runs.
+A browser window opens for a one-time Google sign-in. The token is saved as `token.json`. If it later expires or is revoked, the agent asks you to sign in again.
+
+> **Test with a spare Gmail account first.** Approved replies are sent for real.
 
 ## Running it
 
-### Option A: Standalone script (terminal review)
+### Terminal
 ```bash
 python email_agent.py
 ```
-Fetches unread emails, processes each one, and walks you through review in the terminal — approve, reject, or type feedback to revise the draft.
+For each email, type `approve`, `reject`, a change such as `make it shorter`, or `skip`.
 
-### Option B: MCP server (for Claude Desktop or any MCP client)
+### MCP server
 ```bash
 python mcp_server.py
 ```
-Exposes two tools:
-- `check_unread_emails(max_results)` — runs the full pipeline, returns classifications and any drafts pending review
-- `submit_review_feedback(email_id, feedback)` — resumes a paused review with `"approve"`, `"reject"`, or free-text revision instructions
+Tools:
+- `check_unread_emails(max_results)`: classifies unread emails and returns drafts waiting for review.
+- `submit_review_feedback(email_id, feedback)`: `approve`, `reject`, or revision instructions.
 
-### Connecting to Claude Desktop
-Add this to your `claude_desktop_config.json` under `mcpServers`:
+**Claude Desktop:** add this to `claude_desktop_config.json` under `mcpServers`, then restart Claude Desktop:
 ```json
 "email-agent": {
-  "command": "path/to/venv/Scripts/python.exe",
-  "args": ["path/to/mcp_server.py"]
+  "command": "C:/path/to/.venv/Scripts/python.exe",
+  "args": ["C:/path/to/email-agent-mcp-server/mcp_server.py"]
 }
 ```
-Restart Claude Desktop, then just ask it to "check my unread emails" — it will call the tools and let you review/approve drafts conversationally.
+Then ask: *"Check my unread emails."* The `.env`, `credentials.json` and `token.json` files are found next to the script, wherever Claude Desktop starts it from.
 
-## Notes
+## Tests
+```bash
+uv run pytest
+```
+The tests use a fake model and a fake Gmail client, so they need no API key and send no email. They cover email parsing, threading, the approve, reject and revise paths, sending only once, and not drafting the same email twice.
 
-- Uses `MemorySaver` for checkpointing, which is in-memory only — review state won't survive a process restart. A persistent checkpointer would be needed for long-running production use.
-- Retry policies are attached to `classify_intent`, `draft_response`, and `send_reply` to handle transient failures.
-- Requires absolute paths for `.env`, `credentials.json`, and `token.pickle` when run by Claude Desktop, since it doesn't launch from the project's working directory by default.
+## Limitations
+- Paused reviews are kept in memory (`MemorySaver`). If the server restarts, a waiting email is drafted again on the next check. A database checkpointer such as SQLite would fix this.
+- One reply per email. Attachments are ignored.
 
 ## License
-MIT (or your preference)
+MIT

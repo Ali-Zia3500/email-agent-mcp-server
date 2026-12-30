@@ -5,6 +5,14 @@ build/
 dist/
 wheels/
 *.egg-info
+.pytest_cache/
 
 # Virtual environments
 .venv
+
+# Secrets: never commit these
+.env
+credentials.json
+client_secret*.json
+token.json
+token.pickle
