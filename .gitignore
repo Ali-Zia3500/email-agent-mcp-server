@@ -16,3 +16,6 @@ credentials.json
 client_secret*.json
 token.json
 token.pickle
+
+# Saved review state
+checkpoints.sqlite*

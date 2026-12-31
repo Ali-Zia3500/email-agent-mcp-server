@@ -1,0 +1,30 @@
+[
+  {
+    "id": "demo-001",
+    "thread_id": "thread-001",
+    "from": "Sara Khan <sara.khan@example.com>",
+    "subject": "Invoice #4821 charged twice",
+    "body": "Hi, I was charged twice for invoice #4821 this month. Can you please refund the extra payment? I need this sorted before our month-end close. Thanks, Sara"
+  },
+  {
+    "id": "demo-002",
+    "thread_id": "thread-002",
+    "from": "Mega Deals <offers@example.net>",
+    "subject": "50% off everything this weekend only!",
+    "body": "Our biggest sale of the year. Use code SAVE50 at checkout. Unsubscribe anytime."
+  },
+  {
+    "id": "demo-003",
+    "thread_id": "thread-003",
+    "from": "Prize Center <winner@example.org>",
+    "subject": "You have won $1,000,000",
+    "body": "Congratulations! Click this link and enter your bank details to claim your prize today."
+  },
+  {
+    "id": "demo-004",
+    "thread_id": "thread-004",
+    "from": "GitHub <noreply@example.com>",
+    "subject": "Your weekly repository summary",
+    "body": "Here is your weekly summary: 3 new stars, 1 pull request merged, 0 issues opened."
+  }
+]

@@ -150,3 +150,33 @@ def test_mcp_tools_mark_finished_emails_read_and_skip_duplicates(agent, monkeypa
     done = submit("msg-2", "approve")
     assert done["outcome"] == "sent" and agent.gmail.marked_read == ["msg-2"]
     assert submit("msg-2", "approve")["status"] == "error"
+
+
+def test_review_survives_restart_with_sqlite(tmp_path, monkeypatch):
+    """A draft waiting for review is still there after the process 'restarts'."""
+    llm, gmail = FakeLLM(), FakeGmail()
+    monkeypatch.setattr(ea, "_llm", llm)
+    monkeypatch.setattr(ea, "get_gmail_service", lambda: gmail)
+    monkeypatch.setattr(ea, "CHECKPOINT_DB", str(tmp_path / "checkpoints.sqlite"))
+    config = {"configurable": {"thread_id": "msg-2"}}
+
+    before = ea.build_graph(ea.make_checkpointer())
+    before.invoke(ea.build_email_state(RAW), config)
+
+    after = ea.build_graph(ea.make_checkpointer())  # new graph, new connection, same file
+    assert after.get_state(config).next == ("human_review",)
+    result = after.invoke(Command(resume={"feedback": "approve"}), config)
+    assert result["outcome"] == "sent" and len(gmail.sent) == 1
+
+
+def test_demo_runs_end_to_end_offline(capsys):
+    import demo
+
+    gmail = demo.run(auto="approve", live_ai=False)
+    ea.set_gmail_service(None)
+    ea.set_llm(None)
+    out = capsys.readouterr().out
+    assert len(gmail.sent) == 1                     # only the customer email gets a reply
+    assert gmail.unread == {}                       # everything was marked as read
+    assert "Re: Invoice #4821 charged twice" in out
+    assert "Class:   spam" in out and "Class:   promotional" in out and "Class:   updates" in out
