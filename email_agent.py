@@ -9,6 +9,7 @@ import base64
 import logging
 import os
 import re
+import sqlite3
 import sys
 from email.mime.text import MIMEText
 from pathlib import Path
@@ -22,6 +23,7 @@ from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.checkpoint.memory import MemorySaver
+from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, RetryPolicy, interrupt
 
@@ -40,6 +42,8 @@ CREDENTIALS_PATH = Path(os.getenv("GMAIL_CREDENTIALS_PATH", BASE_DIR / "credenti
 TOKEN_PATH = Path(os.getenv("GMAIL_TOKEN_PATH", BASE_DIR / "token.json"))
 COMPANY_NAME = os.getenv("COMPANY_NAME", "Our Team")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+# Paused reviews are saved here, so they survive a restart. Use ":memory:" to keep them in RAM only.
+CHECKPOINT_DB = os.getenv("CHECKPOINT_DB", str(BASE_DIR / "checkpoints.sqlite"))
 
 SCOPES = [
     "https://www.googleapis.com/auth/gmail.readonly",
@@ -48,6 +52,19 @@ SCOPES = [
 ]
 
 _llm = None
+_gmail_override = None
+
+
+def set_llm(model) -> None:
+    """Use a different chat model, e.g. the offline model in demo.py."""
+    global _llm
+    _llm = model
+
+
+def set_gmail_service(service) -> None:
+    """Use a different Gmail client, e.g. the fake inbox in demo.py."""
+    global _gmail_override
+    _gmail_override = service
 
 
 def get_llm() -> ChatGoogleGenerativeAI:
@@ -91,6 +108,8 @@ class EmailAgentState(TypedDict, total=False):
 def get_gmail_service():
     """Return an authorized Gmail client, signing in again if the token is missing,
     revoked, expired beyond refresh, or was created with fewer scopes."""
+    if _gmail_override is not None:
+        return _gmail_override
     creds = None
     if TOKEN_PATH.exists():
         creds = Credentials.from_authorized_user_file(str(TOKEN_PATH), SCOPES)
@@ -331,11 +350,18 @@ def build_graph(checkpointer=None):
     workflow.add_edge("draft_response", "human_review")
     workflow.add_edge("send_reply", END)
 
-    # MemorySaver keeps paused reviews only while this process runs.
     return workflow.compile(checkpointer=checkpointer or MemorySaver())
 
 
-app = build_graph()
+def make_checkpointer():
+    """Save graph state to SQLite, so a draft waiting for review survives a restart."""
+    if CHECKPOINT_DB == ":memory:":
+        return MemorySaver()
+    conn = sqlite3.connect(CHECKPOINT_DB, check_same_thread=False)
+    return SqliteSaver(conn)
+
+
+app = build_graph(make_checkpointer())
 
 
 def config_for(email_id: str) -> dict:

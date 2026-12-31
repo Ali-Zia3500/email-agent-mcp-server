@@ -80,8 +80,7 @@ def submit_review_feedback(email_id: str, feedback: str) -> dict:
         return {
             "email_id": email_id,
             "status": "error",
-            "message": "No review is waiting for this email. Run check_unread_emails first "
-                       "(paused reviews are lost when the server restarts).",
+            "message": "No review is waiting for this email. Run check_unread_emails first.",
         }
 
     result = app.invoke(Command(resume={"feedback": feedback}), config)
